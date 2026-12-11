@@ -115,7 +115,7 @@ def _check_function(
             )
         )
     used: set[str] = set()
-    for a in node.args.args + node.args.kwonlyargs:
+    for a in node.args.posonlyargs + node.args.args + node.args.kwonlyargs:
         for t in _annotation_types(a.annotation, aliases):
             used |= set(cfg.capabilities.get(t, []))
     for e in sorted(used - declared):
@@ -192,13 +192,12 @@ def _tainted(mod: str, g: Graph, cfg: Config, seen: set[str]) -> list[str] | Non
     return None
 
 
-def _layers(root: Path, cfg: Config) -> list[Error]:
-    g = graph(root, cfg)
+def _layers(g: Graph, paths: dict[str, str], cfg: Config) -> list[Error]:
     errors: list[Error] = []
     for mod, deps in g.items():
         if cfg.layer(mod) not in cfg.pure_dirs:
             continue
-        rel = mod.replace(".", "/") + ".py"
+        rel = paths.get(mod, mod.replace(".", "/") + ".py")
         for dep, line in deps:
             if dep in g and cfg.layer(dep) not in cfg.pure_dirs + cfg.port_dirs:
                 errors.append(
@@ -225,9 +224,8 @@ def _layers(root: Path, cfg: Config) -> list[Error]:
     return errors
 
 
-def _entry_layering(root: Path, cfg: Config) -> list[Error]:
+def _entry_layering(g: Graph, paths: dict[str, str], cfg: Config) -> list[Error]:
     """AIF016: entry layers (web, CLI) reach adapters only through a composition root."""
-    g = graph(root, cfg)
     errors: list[Error] = []
     for mod, deps in g.items():
         if cfg.layer(mod) not in cfg.entry_dirs or mod in cfg.composition_roots:
@@ -237,7 +235,7 @@ def _entry_layering(root: Path, cfg: Config) -> list[Error]:
                 errors.append(
                     _error(
                         "AIF016",
-                        mod.replace(".", "/") + ".py",
+                        paths.get(mod, mod.replace(".", "/") + ".py"),
                         line,
                         f"entry layer imports an adapter directly: {dep}",
                         "depend on a port from ports/ and wire the adapter in a module listed in composition_roots",
@@ -248,13 +246,18 @@ def _entry_layering(root: Path, cfg: Config) -> list[Error]:
 
 def run(root: Path, cfg: Config) -> list[Error]:
     errors: list[Error] = []
+    g: Graph = {}
+    paths: dict[str, str] = {}
     for file in source_files(root, cfg):
         rel = file.relative_to(root).as_posix()
+        mod = module_of(root, file)
+        paths[mod] = rel
         tree = ast.parse(file.read_text(encoding="utf-8"))
+        g[mod] = _imported_modules(tree, mod, file.name == "__init__.py")
         if cfg.layer(rel) in cfg.pure_dirs:
             errors += _direct_calls(tree, rel, cfg)
         aliases = _aliases(tree)
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 errors += _check_function(node, rel, cfg, aliases)
-    return errors + _layers(root, cfg) + _entry_layering(root, cfg)
+    return errors + _layers(g, paths, cfg) + _entry_layering(g, paths, cfg)

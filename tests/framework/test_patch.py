@@ -86,3 +86,12 @@ def test_rejects_paths_outside_source_dirs(project: Project) -> None:
     for bad in ("../outside.py", "tests_dir/x.py", "domain/m.txt"):
         out = patch.apply(project.root, project.cfg, bad, "f", "def f() -> None: ...")
         assert not out["ok"] and "not a Python file" in out["cause"]
+
+
+def test_unrelated_preexisting_lint_error_does_not_roll_back(project: Project) -> None:
+    project.write("domain/m.py", SRC)
+    project.write("domain/broken.py", "def bad(x):\n    return x\n")
+    new = "@contract(requires=lambda x: x > 0, effects=[])\ndef f(x: int) -> int:\n    return x + 1\n"
+    out = apply(project, "f", new)
+    assert out["ok"] and out["errors"] == []
+    assert "return x + 1" in (project.root / "domain/m.py").read_text()

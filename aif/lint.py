@@ -26,7 +26,7 @@ def _check_function(
     node: ast.FunctionDef | ast.AsyncFunctionDef, file: str, pure: bool, top_level: bool
 ) -> list[Error]:
     errors: list[Error] = []
-    args = [a for a in node.args.args + node.args.kwonlyargs if a.arg not in ("self", "cls")]
+    args = [a for a in node.args.posonlyargs + node.args.args + node.args.kwonlyargs if a.arg not in ("self", "cls")]
     if any(a.annotation is None for a in args) or node.returns is None:
         errors.append(
             _error(

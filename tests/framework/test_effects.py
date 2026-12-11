@@ -119,6 +119,19 @@ def test_capability_through_import_alias(project: Project) -> None:
     assert _rules_for(project, body) == ["AIF009"]
 
 
+def test_aif009_posonly_capability_without_declared_effect(project: Project) -> None:
+    project.write("domain/m.py", HEAD + "@contract(effects=[])\ndef f(db: DbWrite, /) -> None:\n    db.save(1)\n")
+    assert project.rules(run(project)) == ["AIF009"]
+
+
+def test_aif011_reports_init_py_path(project: Project) -> None:
+    project.write("adapters/a.py", "class A: ...\n")
+    project.write("domain/__init__.py", "from adapters.a import A\n")
+    errors = run(project)
+    assert project.rules(errors) == ["AIF011"]
+    assert errors[0]["file"] == "domain/__init__.py"
+
+
 def test_capability_through_module_alias_and_assignment(project: Project) -> None:
     body = (
         "import ports.db as pdb\nfrom ports.db import DbWrite\n\nCap = DbWrite\n\n\n"

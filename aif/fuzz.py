@@ -106,7 +106,7 @@ def _run_worker(root: Path, cfg: Config, modules: list[str]) -> list[Error]:
 
 def _worker(root: Path, cfg: Config, modules: list[str]) -> tuple[list[Error], list[Error]]:
     framework_parent = str(Path(__file__).resolve().parent.parent)
-    env = {**os.environ, "PYTHONPATH": f"{root}:{framework_parent}", "PYTHONDONTWRITEBYTECODE": "1"}
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(root), framework_parent]), "PYTHONDONTWRITEBYTECODE": "1"}
     payload = json.dumps(
         {"modules": modules, "examples": cfg.fuzz_examples, "finite": cfg.fuzz_finite_numbers, "setup": cfg.fuzz_setup}
     )
@@ -174,7 +174,13 @@ def _check(name: str, fn: Any, examples: int) -> list[Error]:
     try:
         if missing:
             raise TypeError(f"no type hint for {missing}")
-        bounds = bounds_of(meta["requires"])
+        int_bounds = bounds_of(meta["requires"])
+        float_bounds = bounds_of(meta["requires"], continuous=True)
+        bounds = {
+            p.name: b
+            for p in params
+            if (b := (float_bounds if hints[p.name] is float else int_bounds).get(p.name)) is not None
+        }
         strategy = st.fixed_dictionaries(
             {p.name: _strategy(hints[p.name], meta["strategies"].get(p.name), bounds.get(p.name)) for p in params}
         )
