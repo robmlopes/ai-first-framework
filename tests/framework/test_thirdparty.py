@@ -55,9 +55,9 @@ def test_aif014_declared_but_not_installed(project: Project) -> None:
 
 
 def test_aif015_unknown_name_in_installed_package(project: Project) -> None:
-    errors = run(project, "from hypothesis import given, giv\n", '["hypothesis"]')
-    assert [e["rule"] for e in errors] == ["AIF015"] and "hypothesis.giv" in errors[0]["cause"]
-    assert "given" in errors[0]["suggestion"]
+    errors = run(project, "from pytest import raises, rais\n", '["pytest"]')
+    assert [e["rule"] for e in errors] == ["AIF015"] and "pytest.rais" in errors[0]["cause"]
+    assert "raises" in errors[0]["suggestion"]
 
 
 def test_aif015_known_names_ok(project: Project) -> None:
