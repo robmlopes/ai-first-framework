@@ -31,12 +31,24 @@ class ContractViolation(AssertionError):
         super().__init__("AIF_CONTRACT " + json.dumps(payload, default=repr, ensure_ascii=False))
 
 
-def _call(pred: Predicate, inputs: dict[str, Any], *positional: Any) -> bool:
+def _compile_pred(pred: Predicate, positional_count: int) -> tuple[bool, frozenset[str]]:
     params = inspect.signature(pred).parameters
-    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+    has_var_kw = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+    names = frozenset(list(params)[positional_count:])
+    return has_var_kw, names
+
+
+def _call_compiled(
+    pred: Predicate, has_var_kw: bool, names: frozenset[str], inputs: dict[str, Any], *positional: Any
+) -> bool:
+    if has_var_kw:
         return bool(pred(*positional, **inputs))
-    names = list(params)[len(positional) :]
     return bool(pred(*positional, **{k: v for k, v in inputs.items() if k in names}))
+
+
+def _call(pred: Predicate, inputs: dict[str, Any], *positional: Any) -> bool:
+    has_var_kw, names = _compile_pred(pred, len(positional))
+    return _call_compiled(pred, has_var_kw, names, inputs, *positional)
 
 
 def contract(
@@ -49,6 +61,8 @@ def contract(
     def decorator(fn: F) -> F:
         signature = inspect.signature(fn)
         name = f"{fn.__module__}.{fn.__qualname__}"
+        req_sig = _compile_pred(requires, 0) if requires is not None else None
+        ens_sig = _compile_pred(ensures, 1) if ensures is not None else None
 
         @functools.wraps(fn)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
@@ -57,10 +71,10 @@ def contract(
             bound = signature.bind(*args, **kwargs)
             bound.apply_defaults()
             inputs = dict(bound.arguments)
-            if requires is not None and not _call(requires, inputs):
+            if requires is not None and req_sig is not None and not _call_compiled(requires, *req_sig, inputs):
                 raise ContractViolation("precondition", name, {"inputs": inputs})
             result = fn(*args, **kwargs)
-            if ensures is not None and not _call(ensures, inputs, result):
+            if ensures is not None and ens_sig is not None and not _call_compiled(ensures, *ens_sig, inputs, result):
                 raise ContractViolation("postcondition", name, {"inputs": inputs, "result": result})
             return result
 

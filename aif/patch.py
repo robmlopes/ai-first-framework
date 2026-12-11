@@ -82,8 +82,9 @@ def apply(
     result: Result = {"ok": True, "file": file, "symbol": symbol, "lines_replaced": [start, end], "diff": diff}
     if dry_run:
         return result | {"dry_run": True}
+    baseline = {(e.get("rule"), e.get("file"), e.get("cause")) for e in lint.run(root, cfg)}
     target.write_text(new_text, encoding="utf-8")
-    errors = lint.run(root, cfg)
+    errors = [e for e in lint.run(root, cfg) if (e.get("rule"), e.get("file"), e.get("cause")) not in baseline]
     if errors and not keep:
         target.write_text(old_text, encoding="utf-8")
         return result | {"ok": False, "rolled_back": True, "errors": errors}
